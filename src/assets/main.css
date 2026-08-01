@@ -94,6 +94,11 @@ button { color: inherit; }
 .document-actions { display: flex; align-items: center; gap: 14px; }
 .save-state { display: inline-flex; align-items: center; gap: 7px; color: #6f7770; font-size: 11px; white-space: nowrap; }
 .save-state i { width: 6px; height: 6px; border-radius: 50%; background: var(--lime); box-shadow: 0 0 8px rgba(134, 246, 109, .55); }
+.language-picker { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; color: #7f8780; background: rgba(255,255,255,.018); }
+.language-picker:focus-within { border-color: rgba(143, 199, 255, .35); box-shadow: 0 0 0 3px rgba(143, 199, 255, .06); }
+.language-picker span { color: var(--cyan); font-size: 12px; font-weight: 650; }
+.language-picker select { max-width: 76px; padding: 0; border: 0; outline: 0; color: #aeb5af; background: transparent; font-size: 11px; cursor: pointer; }
+.language-picker select option { color: #e5e8e5; background: #202420; }
 .document-actions button { display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font-size: 20px; }
 .document-actions button:hover { color: var(--lime); border-color: rgba(134, 246, 109, .25); }
 
@@ -156,6 +161,7 @@ kbd { padding: 2px 5px; border: 1px solid var(--line-strong); border-bottom-widt
   .mobile-header button { width: 34px; height: 34px; color: #929993; font-size: 19px; }
   .document-header { height: 62px; padding: 0 18px; }
   .save-state { display: none; }
+  .document-actions { gap: 8px; }
   .editor-scroll { padding: 26px 12px 70px 8px; }
   .editor-row { grid-template-columns: 28px minmax(230px, 1fr); }
   .editor-grid textarea, .syntax-layer { font-size: clamp(16px, 4.3vw, 22px); }

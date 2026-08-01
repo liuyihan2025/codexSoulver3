@@ -6,6 +6,51 @@ import { isRemoteMode, loadLocalWorkspaces, saveLocalWorkspaces, workspaceApi } 
 const now = () => new Date().toISOString()
 const newId = () => `${Date.now()}-${Math.random().toString(16).slice(2)}`
 
+const messages = {
+  'zh-CN': {
+    productName: '算笺', pageTitle: '算笺 · 自然语言计算器', newSheet: '新工作表', search: '搜索工作表',
+    sheetList: '工作表列表', lineCount: '{count} 行', noMatches: '没有找到相关工作表', worksheets: '工作表',
+    deleteCurrent: '删除当前工作表', openWorksheets: '打开工作表', viewResults: '查看计算结果',
+    worksheetTitle: '工作表标题', addBlankLine: '新增空白行', lineLabel: '第 {count} 行', addLine: '添加一行',
+    editorHint: '支持变量、百分比、万/亿、中文四则运算', realtime: '实时计算', results: '结果',
+    closeResults: '关闭结果', cannotCalculate: '无法计算', resultsTotal: '所有结果之和',
+    validCalculations: '{count} 项有效计算', closePanel: '关闭面板', language: '界面语言',
+    untitled: '未命名工作表', emptySheet: '空白工作表', connectingSqlite: '正在连接 SQLite…',
+    saving: '正在保存…', savedBrowser: '已保存在浏览器', savedLocal: '已保存在本机', savedSqlite: '已保存到 SQLite',
+    backendOffline: '本地服务未连接 · 使用浏览器备份', saveConflict: '数据版本冲突 · 请刷新',
+    databaseSaveFailed: '数据库保存失败 · 浏览器中有备份', databaseCreateFailed: '数据库新建失败 · 暂存于浏览器',
+    databaseDeleteFailed: '数据库删除失败',
+  },
+  'en-US': {
+    productName: 'Suanjian', pageTitle: 'Suanjian · Natural Language Calculator', newSheet: 'New worksheet',
+    search: 'Search worksheets', sheetList: 'Worksheet list', lineCount: '{count} lines', noMatches: 'No matching worksheets',
+    worksheets: 'Worksheets', deleteCurrent: 'Delete current worksheet', openWorksheets: 'Open worksheets',
+    viewResults: 'View results', worksheetTitle: 'Worksheet title', addBlankLine: 'Add a blank line',
+    lineLabel: 'Line {count}', addLine: 'Add line', editorHint: 'Supports variables, percentages, units, and natural-language arithmetic',
+    realtime: 'Live calculation', results: 'Results', closeResults: 'Close results', cannotCalculate: 'Cannot calculate',
+    resultsTotal: 'Sum of all results', validCalculations: '{count} valid calculations', closePanel: 'Close panel',
+    language: 'Interface language', untitled: 'Untitled worksheet', emptySheet: 'Blank worksheet',
+    connectingSqlite: 'Connecting to SQLite…', saving: 'Saving…', savedBrowser: 'Saved in browser',
+    savedLocal: 'Saved locally', savedSqlite: 'Saved to SQLite', backendOffline: 'Local service offline · using browser backup',
+    saveConflict: 'Version conflict · please refresh', databaseSaveFailed: 'Database save failed · browser backup is safe',
+    databaseCreateFailed: 'Database create failed · saved in browser', databaseDeleteFailed: 'Database delete failed',
+  },
+}
+
+const storedLanguage = localStorage.getItem('suanjian.language')
+const language = ref(messages[storedLanguage] ? storedLanguage : 'zh-CN')
+const t = (key, params = {}) => {
+  let value = messages[language.value]?.[key] || messages['zh-CN'][key] || key
+  for (const [name, replacement] of Object.entries(params)) value = value.replace(`{${name}}`, replacement)
+  return value
+}
+
+watch(language, (value) => {
+  localStorage.setItem('suanjian.language', value)
+  document.documentElement.lang = value
+  document.title = t('pageTitle')
+}, { immediate: true })
+
 const starterSheets = [
   {
     id: 'starter-plan',
@@ -43,7 +88,7 @@ const activeId = ref(workspaces.value[0]?.id || '')
 const query = ref('')
 const sidebarOpen = ref(false)
 const resultOpen = ref(false)
-const saveState = ref('已保存在本机')
+const saveStateKey = ref('connectingSqlite')
 const lineHeights = ref([])
 const remoteAvailable = ref(false)
 const suppressRemoteSync = ref(true)
@@ -58,6 +103,7 @@ const filteredSheets = computed(() => {
 })
 const validResults = computed(() => calculations.value.filter((item) => item.value !== null))
 const resultTotal = computed(() => validResults.value.reduce((total, item) => total + item.value, 0))
+const saveState = computed(() => t(saveStateKey.value))
 const variableNames = computed(() => {
   const names = (activeSheet.value?.lines || [])
     .map((line) => line.match(/^(.+?)\s*(?:=|:=|是)\s*(.+)$/)?.[1]?.trim())
@@ -68,11 +114,11 @@ const variableNames = computed(() => {
 let saveTimer
 let remoteSaveTimer
 watch(workspaces, (value) => {
-  saveState.value = '正在保存…'
+  saveStateKey.value = 'saving'
   window.clearTimeout(saveTimer)
   saveTimer = window.setTimeout(() => {
     saveLocalWorkspaces(value)
-    if (!remoteAvailable.value) saveState.value = '已保存在浏览器'
+    if (!remoteAvailable.value) saveStateKey.value = 'savedBrowser'
   }, 280)
 
   window.clearTimeout(remoteSaveTimer)
@@ -104,10 +150,10 @@ onMounted(async () => {
     }
     remoteAvailable.value = true
     saveLocalWorkspaces(workspaces.value)
-    saveState.value = '已保存到 SQLite'
+    saveStateKey.value = 'savedSqlite'
   } catch {
     remoteAvailable.value = false
-    saveState.value = '后端未连接 · 使用本机数据'
+    saveStateKey.value = 'backendOffline'
   } finally {
     await nextTick()
     suppressRemoteSync.value = false
@@ -131,9 +177,9 @@ async function syncActiveWorkspace() {
       suppressRemoteSync.value = false
     }
     saveLocalWorkspaces(workspaces.value)
-    saveState.value = '已保存到 SQLite'
+    saveStateKey.value = 'savedSqlite'
   } catch (error) {
-    saveState.value = error.status === 409 ? '数据版本冲突 · 请刷新' : '数据库保存失败 · 浏览器中有备份'
+    saveStateKey.value = error.status === 409 ? 'saveConflict' : 'databaseSaveFailed'
   }
 }
 
@@ -178,7 +224,8 @@ function handleKeydown(event, index) {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
     event.preventDefault()
     saveLocalWorkspaces(workspaces.value)
-    saveState.value = '已保存在本机'
+    saveStateKey.value = remoteAvailable.value ? 'saving' : 'savedLocal'
+    if (remoteAvailable.value) syncActiveWorkspace()
     return
   }
   if (event.key === 'Enter' && !event.shiftKey) {
@@ -216,13 +263,13 @@ function handlePaste(event, index) {
 }
 
 async function addWorkspace() {
-  let sheet = { id: newId(), title: '未命名工作表', updatedAt: now(), lines: [''] }
+  let sheet = { id: newId(), title: t('untitled'), updatedAt: now(), lines: [''] }
   if (remoteAvailable.value) {
     try {
       const response = await workspaceApi.create({ title: sheet.title, lines: sheet.lines })
       if (response?.data) sheet = response.data
     } catch {
-      saveState.value = '数据库新建失败 · 暂存于浏览器'
+      saveStateKey.value = 'databaseCreateFailed'
     }
   }
   workspaces.value.unshift(sheet)
@@ -242,7 +289,7 @@ async function deleteWorkspace(id) {
     try {
       await workspaceApi.remove(id)
     } catch {
-      saveState.value = '数据库删除失败'
+      saveStateKey.value = 'databaseDeleteFailed'
       return
     }
   }
@@ -257,11 +304,11 @@ async function deleteWorkspace(id) {
 }
 
 function formatDate(date) {
-  return new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(date))
+  return new Intl.DateTimeFormat(language.value, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(date))
 }
 
 function firstLine(sheet) {
-  return sheet.lines.find((line) => line.trim()) || '空白工作表'
+  return sheet.lines.find((line) => line.trim()) || t('emptySheet')
 }
 
 function escapeHtml(value) {
@@ -329,13 +376,13 @@ function highlightLine(line) {
   <main class="app-shell" :class="{ 'sidebar-visible': sidebarOpen, 'results-visible': resultOpen }">
     <aside class="sidebar panel">
       <div class="window-dots" aria-hidden="true"><i></i><i></i><i></i></div>
-      <button class="new-sheet" type="button" @click="addWorkspace"><span>＋</span> 新工作表</button>
+      <button class="new-sheet" type="button" @click="addWorkspace"><span>＋</span> {{ t('newSheet') }}</button>
       <label class="search-box">
         <span>⌕</span>
-        <input v-model="query" type="search" placeholder="搜索工作表" aria-label="搜索工作表" />
+        <input v-model="query" type="search" :placeholder="t('search')" :aria-label="t('search')" />
       </label>
 
-      <div class="sheet-list" aria-label="工作表列表">
+      <div class="sheet-list" :aria-label="t('sheetList')">
         <button
           v-for="sheet in filteredSheets"
           :key="sheet.id"
@@ -345,29 +392,36 @@ function highlightLine(line) {
           @click="selectWorkspace(sheet.id)"
         >
           <strong>{{ firstLine(sheet) }}</strong>
-          <span class="sheet-meta"><time>{{ formatDate(sheet.updatedAt) }}</time><em>{{ sheet.lines.length }} 行</em></span>
+          <span class="sheet-meta"><time>{{ formatDate(sheet.updatedAt) }}</time><em>{{ t('lineCount', { count: sheet.lines.length }) }}</em></span>
         </button>
-        <p v-if="!filteredSheets.length" class="empty-search">没有找到相关工作表</p>
+        <p v-if="!filteredSheets.length" class="empty-search">{{ t('noMatches') }}</p>
       </div>
 
       <div class="sidebar-footer">
-        <button class="footer-item active" type="button"><span>▤</span> 工作表</button>
-        <button class="footer-item danger" type="button" @click="deleteWorkspace(activeId)"><span>♲</span> 删除当前工作表</button>
+        <button class="footer-item active" type="button"><span>▤</span> {{ t('worksheets') }}</button>
+        <button class="footer-item danger" type="button" @click="deleteWorkspace(activeId)"><span>♲</span> {{ t('deleteCurrent') }}</button>
       </div>
     </aside>
 
     <section class="workspace panel">
       <header class="mobile-header">
-        <button type="button" aria-label="打开工作表" @click="sidebarOpen = !sidebarOpen">☰</button>
-        <span>算笺</span>
-        <button type="button" aria-label="查看计算结果" @click="resultOpen = !resultOpen">＝</button>
+        <button type="button" :aria-label="t('openWorksheets')" @click="sidebarOpen = !sidebarOpen">☰</button>
+        <span>{{ t('productName') }}</span>
+        <button type="button" :aria-label="t('viewResults')" @click="resultOpen = !resultOpen">＝</button>
       </header>
 
       <div class="document-header">
-        <input v-if="activeSheet" v-model="activeSheet.title" class="document-title" aria-label="工作表标题" @input="activeSheet.updatedAt = now()" />
+        <input v-if="activeSheet" v-model="activeSheet.title" class="document-title" :aria-label="t('worksheetTitle')" @input="activeSheet.updatedAt = now()" />
         <div class="document-actions">
           <span class="save-state"><i></i>{{ saveState }}</span>
-          <button type="button" title="新增空白行" aria-label="新增空白行" @click="activeSheet.lines.push('')">＋</button>
+          <label class="language-picker">
+            <span aria-hidden="true">文</span>
+            <select v-model="language" :title="t('language')" :aria-label="t('language')">
+              <option value="zh-CN">中文</option>
+              <option value="en-US">English</option>
+            </select>
+          </label>
+          <button type="button" :title="t('addBlankLine')" :aria-label="t('addBlankLine')" @click="activeSheet.lines.push('')">＋</button>
         </div>
       </div>
 
@@ -382,7 +436,7 @@ function highlightLine(line) {
                 :value="line"
                 rows="1"
                 spellcheck="false"
-                :aria-label="`第 ${index + 1} 行`"
+                :aria-label="t('lineLabel', { count: index + 1 })"
                 @input="updateLine(index, $event.target.value)"
                 @keydown="handleKeydown($event, index)"
                 @paste="handlePaste($event, index)"
@@ -390,33 +444,33 @@ function highlightLine(line) {
             </div>
           </div>
         </div>
-        <button class="append-line" type="button" @click="activeSheet.lines.push(''); focusLine(activeSheet.lines.length - 1)">＋ 添加一行</button>
-        <div class="editor-hint"><kbd>Enter</kbd> 新建一行 <span>·</span> 支持变量、百分比、万/亿、中文四则运算</div>
+        <button class="append-line" type="button" @click="activeSheet.lines.push(''); focusLine(activeSheet.lines.length - 1)">＋ {{ t('addLine') }}</button>
+        <div class="editor-hint"><kbd>Enter</kbd> {{ t('addLine') }} <span>·</span> {{ t('editorHint') }}</div>
       </div>
     </section>
 
     <aside class="results panel">
       <header class="results-header">
         <div>
-          <span class="eyebrow">实时计算</span>
-          <h2>结果</h2>
+          <span class="eyebrow">{{ t('realtime') }}</span>
+          <h2>{{ t('results') }}</h2>
         </div>
-        <button class="close-results" type="button" aria-label="关闭结果" @click="resultOpen = false">×</button>
+        <button class="close-results" type="button" :aria-label="t('closeResults')" @click="resultOpen = false">×</button>
       </header>
       <div class="results-list">
         <div v-for="(item, index) in calculations" :key="index" class="result-row" :class="{ empty: item.value === null }" :style="{ minHeight: `${lineHeights[index] || 48}px` }">
           <span v-if="item.value !== null">{{ formatNumber(item.value) }}</span>
-          <span v-else-if="item.error" class="result-error" :title="item.error">无法计算</span>
+          <span v-else-if="item.error" class="result-error" :title="item.error">{{ t('cannotCalculate') }}</span>
           <span v-else>&nbsp;</span>
         </div>
       </div>
       <footer class="total-card">
-        <span>所有结果之和</span>
+        <span>{{ t('resultsTotal') }}</span>
         <strong>{{ formatNumber(resultTotal) }}</strong>
-        <small>{{ validResults.length }} 项有效计算</small>
+        <small>{{ t('validCalculations', { count: validResults.length }) }}</small>
       </footer>
     </aside>
 
-    <button v-if="sidebarOpen || resultOpen" class="backdrop" type="button" aria-label="关闭面板" @click="sidebarOpen = false; resultOpen = false"></button>
+    <button v-if="sidebarOpen || resultOpen" class="backdrop" type="button" :aria-label="t('closePanel')" @click="sidebarOpen = false; resultOpen = false"></button>
   </main>
 </template>
