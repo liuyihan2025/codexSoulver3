@@ -1,10 +1,12 @@
 # 算笺 Java 后端接口约定
 
-本文档供后续 Spring Boot 项目实现。当前 Vue 前端默认使用 `localStorage`，不依赖后端即可完整运行。将 `.env` 中的 `VITE_DATA_MODE` 改为 `remote` 后，前端会调用下列接口；后端不可用时会自动保留本机数据。
+本文档供项目内 SQLite 服务和后续 Spring Boot 项目共同实现。当前 Vue 前端默认通过同一套 REST 接口访问项目内的 `data/suanjian.db`，浏览器 `localStorage` 只作为断线备份。未来切换 Java 服务时无需修改页面业务代码。
 
 ## 1. 通用约定
 
-- Base URL：`http://localhost:8080/api/v1`
+- Vue 开发代理：`/api/v1`
+- 本地 SQLite 服务：`http://127.0.0.1:8787/api/v1`
+- 后续 Java 服务建议：`http://localhost:8080/api/v1`
 - Content-Type：`application/json; charset=UTF-8`
 - 时间格式：ISO 8601，例如 `2026-08-01T10:30:00+08:00`
 - ID：字符串；Java 端建议使用 UUID
@@ -162,7 +164,19 @@ http://127.0.0.1:5173
 
 允许方法：`GET, POST, PUT, DELETE, OPTIONS`。生产环境应将允许来源收紧为真实前端域名。
 
-## 6. 前端切换方式
+## 6. 本地 SQLite 实现
+
+- 数据库文件：`data/suanjian.db`
+- 数据表：`worksheets`
+- 启动方式：`npm run dev`
+- 健康检查：`GET /api/v1/health`
+- 删除策略：软删除，设置 `deleted_at`
+- 并发控制：`version` 乐观锁
+- SQLite WAL 临时文件会在运行期间出现在 `data/` 下，关闭服务后由 SQLite 自行整理
+
+数据库文件已加入 `.gitignore`，不会误提交用户数据，但会一直保留在项目目录中，重新启动时继续使用。
+
+## 7. 前端切换到 Java
 
 在项目根目录新建 `.env.local`：
 

@@ -1,6 +1,6 @@
 const STORAGE_KEY = 'suanjian.workspaces.v1'
 const DATA_MODE = import.meta.env.VITE_DATA_MODE || 'local'
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080/api/v1'
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1'
 const API_TIMEOUT = Number(import.meta.env.VITE_API_TIMEOUT || 8000)
 
 async function request(path, options = {}) {
@@ -12,8 +12,14 @@ async function request(path, options = {}) {
       headers: { 'Content-Type': 'application/json', ...options.headers },
       signal: controller.signal,
     })
-    if (!response.ok) throw new Error(`接口请求失败：${response.status}`)
-    return response.status === 204 ? null : response.json()
+    const body = response.status === 204 ? null : await response.json().catch(() => null)
+    if (!response.ok) {
+      const error = new Error(body?.message || `接口请求失败：${response.status}`)
+      error.status = response.status
+      error.code = body?.code
+      throw error
+    }
+    return body
   } finally {
     window.clearTimeout(timeout)
   }

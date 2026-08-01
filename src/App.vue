@@ -45,6 +45,8 @@ const sidebarOpen = ref(false)
 const resultOpen = ref(false)
 const saveState = ref('已保存在本机')
 const lineHeights = ref([])
+const remoteAvailable = ref(false)
+const suppressRemoteSync = ref(true)
 const lineRefs = new Map()
 
 const activeSheet = computed(() => workspaces.value.find((sheet) => sheet.id === activeId.value) || workspaces.value[0])
@@ -64,28 +66,76 @@ const variableNames = computed(() => {
 })
 
 let saveTimer
+let remoteSaveTimer
 watch(workspaces, (value) => {
   saveState.value = '正在保存…'
   window.clearTimeout(saveTimer)
   saveTimer = window.setTimeout(() => {
     saveLocalWorkspaces(value)
-    saveState.value = '已保存在本机'
+    if (!remoteAvailable.value) saveState.value = '已保存在浏览器'
   }, 280)
+
+  window.clearTimeout(remoteSaveTimer)
+  if (isRemoteMode() && remoteAvailable.value && !suppressRemoteSync.value) {
+    remoteSaveTimer = window.setTimeout(syncActiveWorkspace, 520)
+  }
 }, { deep: true })
 
 onMounted(async () => {
-  if (!isRemoteMode()) return
+  if (!isRemoteMode()) {
+    suppressRemoteSync.value = false
+    return
+  }
   try {
     const response = await workspaceApi.list()
     if (response?.data?.length) {
       workspaces.value = response.data
       activeId.value = response.data[0].id
-      saveState.value = '已连接云端'
+    } else {
+      const migrated = []
+      for (const sheet of workspaces.value) {
+        const created = await workspaceApi.create({ title: sheet.title, lines: sheet.lines })
+        if (created?.data) migrated.push(created.data)
+      }
+      if (migrated.length) {
+        workspaces.value = migrated
+        activeId.value = migrated[0].id
+      }
     }
+    remoteAvailable.value = true
+    saveLocalWorkspaces(workspaces.value)
+    saveState.value = '已保存到 SQLite'
   } catch {
+    remoteAvailable.value = false
     saveState.value = '后端未连接 · 使用本机数据'
+  } finally {
+    await nextTick()
+    suppressRemoteSync.value = false
   }
 })
+
+async function syncActiveWorkspace() {
+  const sheet = activeSheet.value
+  if (!sheet || !remoteAvailable.value) return
+  try {
+    const response = await workspaceApi.update(sheet.id, {
+      title: sheet.title,
+      lines: sheet.lines,
+      version: sheet.version,
+    })
+    if (response?.data) {
+      suppressRemoteSync.value = true
+      sheet.version = response.data.version
+      sheet.updatedAt = response.data.updatedAt
+      await nextTick()
+      suppressRemoteSync.value = false
+    }
+    saveLocalWorkspaces(workspaces.value)
+    saveState.value = '已保存到 SQLite'
+  } catch (error) {
+    saveState.value = error.status === 409 ? '数据版本冲突 · 请刷新' : '数据库保存失败 · 浏览器中有备份'
+  }
+}
 
 function updateLine(index, value) {
   if (!activeSheet.value) return
@@ -165,8 +215,16 @@ function handlePaste(event, index) {
   focusLine(index + pasted.length - 1)
 }
 
-function addWorkspace() {
-  const sheet = { id: newId(), title: '未命名工作表', updatedAt: now(), lines: [''] }
+async function addWorkspace() {
+  let sheet = { id: newId(), title: '未命名工作表', updatedAt: now(), lines: [''] }
+  if (remoteAvailable.value) {
+    try {
+      const response = await workspaceApi.create({ title: sheet.title, lines: sheet.lines })
+      if (response?.data) sheet = response.data
+    } catch {
+      saveState.value = '数据库新建失败 · 暂存于浏览器'
+    }
+  }
   workspaces.value.unshift(sheet)
   activeId.value = sheet.id
   sidebarOpen.value = false
@@ -179,10 +237,18 @@ function selectWorkspace(id) {
   nextTick(() => activeSheet.value?.lines.forEach((_, index) => resizeLine(index)))
 }
 
-function deleteWorkspace(id) {
+async function deleteWorkspace(id) {
+  if (remoteAvailable.value) {
+    try {
+      await workspaceApi.remove(id)
+    } catch {
+      saveState.value = '数据库删除失败'
+      return
+    }
+  }
   if (workspaces.value.length === 1) {
-    workspaces.value[0] = { id: newId(), title: '未命名工作表', updatedAt: now(), lines: [''] }
-    activeId.value = workspaces.value[0].id
+    workspaces.value.splice(0, 1)
+    await addWorkspace()
     return
   }
   const index = workspaces.value.findIndex((sheet) => sheet.id === id)

@@ -4,16 +4,22 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0",
+    "dev": "concurrently -k -n WEB,DB -c blue,magenta \"npm:dev:web\" \"npm:dev:db\"",
+    "dev:web": "vite --host 0.0.0.0",
+    "dev:db": "node server/index.mjs",
+    "start": "node server/index.mjs",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "test": "node tests/calculator.test.mjs"
+    "test": "node tests/calculator.test.mjs && node tests/database.test.mjs"
   },
   "dependencies": {
+    "better-sqlite3": "^8.7.0",
+    "express": "^4.21.2",
     "vue": "^3.4.38"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^4.6.2",
+    "concurrently": "^8.2.2",
     "vite": "^4.5.3"
   }
 }
