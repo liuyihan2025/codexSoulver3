@@ -56,6 +56,12 @@ const filteredSheets = computed(() => {
 })
 const validResults = computed(() => calculations.value.filter((item) => item.value !== null))
 const resultTotal = computed(() => validResults.value.reduce((total, item) => total + item.value, 0))
+const variableNames = computed(() => {
+  const names = (activeSheet.value?.lines || [])
+    .map((line) => line.match(/^(.+?)\s*(?:=|:=|是)\s*(.+)$/)?.[1]?.trim())
+    .filter(Boolean)
+  return [...new Set(names)].sort((a, b) => b.length - a.length)
+})
 
 let saveTimer
 watch(workspaces, (value) => {
@@ -191,6 +197,66 @@ function formatDate(date) {
 function firstLine(sheet) {
   return sheet.lines.find((line) => line.trim()) || '空白工作表'
 }
+
+function escapeHtml(value) {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#039;')
+}
+
+function colorExpression(expression) {
+  let html = ''
+  let cursor = 0
+  const numberPattern = /^(?:[￥¥$]\s*)?(?:\d[\d,]*\.?\d*|\.\d+)(?:e[+-]?\d+)?(?:\s*(?:%|亿|万|千|百|小时|分钟|秒|天|时|分))?/i
+  const functionNames = ['平方根', '绝对值', '四舍五入', '向上取整', '向下取整', '最小值', '最大值', '总和', '平均值', 'sqrt', 'abs', 'round', 'ceil', 'floor', 'min', 'max', 'sum', 'avg']
+
+  while (cursor < expression.length) {
+    const rest = expression.slice(cursor)
+    const variable = variableNames.value.find((name) => rest.startsWith(name))
+    if (variable) {
+      html += `<span class="syntax-variable">${escapeHtml(variable)}</span>`
+      cursor += variable.length
+      continue
+    }
+
+    const number = rest.match(numberPattern)?.[0]
+    if (number) {
+      html += `<span class="syntax-number">${escapeHtml(number)}</span>`
+      cursor += number.length
+      continue
+    }
+
+    const fn = functionNames.find((name) => rest.toLowerCase().startsWith(name.toLowerCase()))
+    if (fn) {
+      const actual = rest.slice(0, fn.length)
+      html += `<span class="syntax-function">${escapeHtml(actual)}</span>`
+      cursor += actual.length
+      continue
+    }
+
+    const operator = rest.match(/^(?:乘以|除以|加上|减去|:=|[=+\-×✕xX*÷/^(),（）])/u)?.[0]
+    if (operator) {
+      html += `<span class="syntax-operator">${escapeHtml(operator)}</span>`
+      cursor += operator.length
+      continue
+    }
+
+    html += escapeHtml(rest[0])
+    cursor += 1
+  }
+  return html
+}
+
+function highlightLine(line) {
+  if (!line) return '&nbsp;'
+  if (/^\s*(?:#|\/\/)/.test(line)) return `<span class="syntax-comment">${escapeHtml(line)}</span>`
+  const assignment = line.match(/^(.+?)(\s*(?:=|:=|是)\s*)(.+)$/)
+  if (!assignment) return colorExpression(line)
+  return `<span class="syntax-definition">${escapeHtml(assignment[1])}</span><span class="syntax-operator">${escapeHtml(assignment[2])}</span>${colorExpression(assignment[3])}`
+}
 </script>
 
 <template>
@@ -241,19 +307,22 @@ function firstLine(sheet) {
 
       <div v-if="activeSheet" class="editor-scroll">
         <div class="editor-grid">
-          <template v-for="(line, index) in activeSheet.lines" :key="`${activeSheet.id}-${index}`">
+          <div v-for="(line, index) in activeSheet.lines" :key="`${activeSheet.id}-${index}`" class="editor-row">
             <span class="line-number">{{ index + 1 }}</span>
-            <textarea
-              :ref="(el) => setLineRef(index, el)"
-              :value="line"
-              rows="1"
-              spellcheck="false"
-              :aria-label="`第 ${index + 1} 行`"
-              @input="updateLine(index, $event.target.value)"
-              @keydown="handleKeydown($event, index)"
-              @paste="handlePaste($event, index)"
-            ></textarea>
-          </template>
+            <div class="line-editor">
+              <div class="syntax-layer" aria-hidden="true" v-html="highlightLine(line)"></div>
+              <textarea
+                :ref="(el) => setLineRef(index, el)"
+                :value="line"
+                rows="1"
+                spellcheck="false"
+                :aria-label="`第 ${index + 1} 行`"
+                @input="updateLine(index, $event.target.value)"
+                @keydown="handleKeydown($event, index)"
+                @paste="handlePaste($event, index)"
+              ></textarea>
+            </div>
+          </div>
         </div>
         <button class="append-line" type="button" @click="activeSheet.lines.push(''); focusLine(activeSheet.lines.length - 1)">＋ 添加一行</button>
         <div class="editor-hint"><kbd>Enter</kbd> 新建一行 <span>·</span> 支持变量、百分比、万/亿、中文四则运算</div>
